@@ -11,11 +11,11 @@ It is not yet listed on WordPress.org, so it will not update itself.
 
 ## What it sends, and where
 
-The files are built by the RenderPress service at renderpress.dev. Nothing is sent until you tick the consent box and press a download button. Then it sends product names, options, SKUs, category names, prices, currency, and the business name, contact line and terms you type. No customer or order data. The data is used to make the file and is not stored. [Terms](https://renderpress.dev/terms) · [Privacy](https://renderpress.dev/privacy)
+The files are built by the RenderPress service at renderpress.dev. Nothing is sent until you tick the consent box and press a download button. Then it sends product names, options, SKUs, category names, prices, currency, photo thumbnails (PDF only, can be switched off), and the business name, contact line and terms you type. No customer or order data. The data is used to make the file and is not stored. [Terms](https://renderpress.dev/terms) · [Privacy](https://renderpress.dev/privacy)
 
 ## Limits
 
-Up to 200 products and 1,500 variations per file. No product photos. Prices are used as entered in WooCommerce (no tax added or removed), so check them before sending.
+Up to 200 products and 1,500 variations per file. Product photos (small thumbnails) are optional. Prices are used as entered in WooCommerce (no tax added or removed), so check them before sending.
 
 No WooCommerce? The [free web tool](https://renderpress.dev/wholesale-price-list-generator) takes a product CSV.
 
