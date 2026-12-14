@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Packprice – Wholesale Price List PDF & Excel Order Form
  * Description: Make a wholesale price list (PDF) and an Excel order form from your WooCommerce products.
- * Version: 0.1.0
+ * Version: 0.2.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -33,6 +33,7 @@ function packprice_defaults() {
 		'contact'  => '',
 		'terms'    => '',
 		'category' => '',
+		'photos'   => '1',
 	);
 }
 
@@ -62,11 +63,12 @@ function packprice_page() {
 				</select></td></tr>
 				<tr><th><label for="pp-discount">Wholesale discount, %</label></th><td><input id="pp-discount" name="discount" type="number" min="0" max="95" step="any" value="<?php echo esc_attr( $o['discount'] ); ?>" class="small-text"> <span class="description">Taken off the regular price. Use 0 to list your regular prices.</span></td></tr>
 				<tr><th><label for="pp-paper">PDF paper size</label></th><td><select id="pp-paper" name="paper"><option <?php selected( $o['paper'], 'A4' ); ?>>A4</option><option <?php selected( $o['paper'], 'Letter' ); ?>>Letter</option></select></td></tr>
+				<tr><th>Product photos</th><td><label><input type="checkbox" name="photos" value="1" <?php checked( $o['photos'], '1' ); ?>> Show a small photo next to each product in the PDF</label></td></tr>
 				<tr><th><label for="pp-shop">Business name</label></th><td><input id="pp-shop" name="shop" maxlength="80" class="regular-text" value="<?php echo esc_attr( $o['shop'] ); ?>"></td></tr>
 				<tr><th><label for="pp-contact">Contact line</label></th><td><input id="pp-contact" name="contact" maxlength="120" class="regular-text" value="<?php echo esc_attr( $o['contact'] ); ?>"></td></tr>
 				<tr><th><label for="pp-terms">Terms (optional)</label></th><td><textarea id="pp-terms" name="terms" maxlength="600" rows="3" class="large-text"><?php echo esc_textarea( $o['terms'] ); ?></textarea></td></tr>
 				<tr><th>Online service</th><td><label><input type="checkbox" name="consent" value="1" <?php checked( $o['consent'], '1' ); ?> required>
-					Send my product names, options, SKUs, categories and prices, plus the fields above, to renderpress.dev to make the file.</label>
+					Send my product names, options, SKUs, categories, prices and (if ticked) photo thumbnails, plus the fields above, to renderpress.dev to make the file.</label>
 					<p class="description">No customer or order data is sent, and the file is not kept. <a href="https://renderpress.dev/terms" target="_blank" rel="noopener">Terms</a> · <a href="https://renderpress.dev/privacy" target="_blank" rel="noopener">Privacy</a></p></td></tr>
 			</table>
 			<p>
@@ -80,13 +82,15 @@ function packprice_page() {
 }
 
 /** One CSV row per simple product or variation, in the column names the service reads. */
-function packprice_csv( $category ) {
+function packprice_csv( $category, $photos = false ) {
 	$args = array( 'status' => 'publish', 'limit' => 1501, 'orderby' => 'title', 'order' => 'ASC' );
 	if ( '' !== $category ) {
 		$args['category'] = array( $category );
 	}
-	$csv  = packprice_csv_line( array( 'Handle', 'Title', 'Type', 'Option', 'SKU', 'Price' ) );
+	$csv  = packprice_csv_line( array( 'Handle', 'Title', 'Type', 'Option', 'SKU', 'Price', 'Image data' ) );
 	$rows = 0;
+	// The service takes 4 MB per file; products past this much picture data are listed without a photo.
+	$image_budget = 3000000;
 	foreach ( wc_get_products( $args ) as $product ) {
 		if ( $product->get_post_password() || $product->is_type( array( 'grouped', 'external' ) ) ) {
 			continue;
@@ -94,6 +98,10 @@ function packprice_csv( $category ) {
 		$terms = get_the_terms( $product->get_id(), 'product_cat' );
 		$type  = is_array( $terms ) ? $terms[0]->name : '';
 		$items = $product->is_type( 'variable' ) ? array_filter( array_map( 'wc_get_product', $product->get_children() ) ) : array( $product );
+		$image = $photos ? packprice_thumbnail( $product->get_image_id() ) : '';
+		if ( strlen( $image ) > $image_budget ) {
+			$image = '';
+		}
 		foreach ( $items as $item ) {
 			$price = $item->get_regular_price();
 			$price = '' === $price ? $item->get_price() : $price;
@@ -102,13 +110,42 @@ function packprice_csv( $category ) {
 			}
 			$option = $item->is_type( 'variation' ) ? wc_get_formatted_variation( $item, true, false ) : '';
 			$fields = array( $product->get_id(), $product->get_name(), $type, $option, $item->get_sku(), wc_format_decimal( $price ) );
-			$csv   .= packprice_csv_line( array_map( 'packprice_text', $fields ) );
+			$fields = array_map( 'packprice_text', $fields );
+			// One copy of the picture per product is enough.
+			$fields[]      = $image;
+			$image_budget -= strlen( $image );
+			$csv          .= packprice_csv_line( $fields );
+			$image         = '';
 			if ( ++$rows > 1500 ) {
 				break 2;
 			}
 		}
 	}
 	return array( $csv, $rows );
+}
+
+/** The product's thumbnail as a data: URI, read from this site's uploads folder. Empty if there is no small local copy. */
+function packprice_thumbnail( $id ) {
+	if ( ! $id ) {
+		return '';
+	}
+	$size = image_get_intermediate_size( $id, 'thumbnail' );
+	if ( $size && ! empty( $size['path'] ) ) {
+		$uploads = wp_get_upload_dir();
+		$file    = trailingslashit( $uploads['basedir'] ) . $size['path'];
+	} else {
+		// Images smaller than the thumbnail size have no resized copy.
+		$file = get_attached_file( $id );
+	}
+	if ( ! $file || ! is_readable( $file ) || filesize( $file ) > 55000 ) {
+		return '';
+	}
+	$type = wp_check_filetype( $file );
+	if ( ! in_array( $type['type'], array( 'image/jpeg', 'image/png', 'image/webp' ), true ) ) {
+		return '';
+	}
+	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- local file.
+	return 'data:' . $type['type'] . ';base64,' . base64_encode( file_get_contents( $file ) );
 }
 
 /** Every field quoted, quotes doubled. */
@@ -133,7 +170,7 @@ function packprice_make() {
 	check_admin_referer( 'packprice_make' );
 
 	$o = array();
-	foreach ( array( 'consent', 'discount', 'paper', 'shop', 'contact', 'category' ) as $key ) {
+	foreach ( array( 'consent', 'discount', 'paper', 'shop', 'contact', 'category', 'photos' ) as $key ) {
 		$o[ $key ] = isset( $_POST[ $key ] ) ? sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) : '';
 	}
 	$o['terms']    = isset( $_POST['terms'] ) ? sanitize_textarea_field( wp_unslash( $_POST['terms'] ) ) : '';
@@ -144,7 +181,7 @@ function packprice_make() {
 	if ( '1' !== $o['consent'] ) {
 		packprice_fail( 'Tick the "Online service" box to allow the product data to be sent.' );
 	}
-	list( $csv, $rows ) = packprice_csv( $o['category'] );
+	list( $csv, $rows ) = packprice_csv( $o['category'], 'pdf' === $format && '1' === $o['photos'] );
 	if ( ! $rows ) {
 		packprice_fail( 'No published products with a price were found.' );
 	}
