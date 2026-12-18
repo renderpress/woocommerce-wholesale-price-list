@@ -15,7 +15,7 @@ The files are built by the RenderPress service at renderpress.dev. Nothing is se
 
 ## Limits
 
-Up to 200 products and 1,500 variations per file. Product photos (small thumbnails) are optional. Prices are used as entered in WooCommerce (no tax added or removed), so check them before sending.
+Free: up to 200 products and 1,500 variations per file. For bigger catalogs, an optional [Pro licence](https://renderpress.dev/woocommerce-wholesale-price-list) ($9 USD/month) raises this to 1,500 products and 12,000 variations, with no hourly limit; paste the key into the plugin. Product photos (small thumbnails) are optional. Prices are used as entered in WooCommerce (no tax added or removed), so check them before sending.
 
 No WooCommerce? The [free web tool](https://renderpress.dev/wholesale-price-list-generator) takes a product CSV.
 

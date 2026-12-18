@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Packprice – Wholesale Price List PDF & Excel Order Form
  * Description: Make a wholesale price list (PDF) and an Excel order form from your WooCommerce products.
- * Version: 0.2.0
+ * Version: 0.3.0
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce
@@ -27,6 +27,7 @@ add_action( 'admin_post_packprice_make', 'packprice_make' );
 function packprice_defaults() {
 	return array(
 		'consent'  => '',
+		'licence'  => '',
 		'discount' => '40',
 		'paper'    => 'A4',
 		'shop'     => wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
@@ -67,6 +68,7 @@ function packprice_page() {
 				<tr><th><label for="pp-shop">Business name</label></th><td><input id="pp-shop" name="shop" maxlength="80" class="regular-text" value="<?php echo esc_attr( $o['shop'] ); ?>"></td></tr>
 				<tr><th><label for="pp-contact">Contact line</label></th><td><input id="pp-contact" name="contact" maxlength="120" class="regular-text" value="<?php echo esc_attr( $o['contact'] ); ?>"></td></tr>
 				<tr><th><label for="pp-terms">Terms (optional)</label></th><td><textarea id="pp-terms" name="terms" maxlength="600" rows="3" class="large-text"><?php echo esc_textarea( $o['terms'] ); ?></textarea></td></tr>
+				<tr><th><label for="pp-licence">Pro licence key (optional)</label></th><td><input id="pp-licence" name="licence" maxlength="80" class="regular-text" autocomplete="off" value="<?php echo esc_attr( $o['licence'] ); ?>"> <span class="description">Leave empty for the free service. <a href="https://renderpress.dev/woocommerce-wholesale-price-list" target="_blank" rel="noopener">Pro</a> takes up to 1,500 products per file.</span></td></tr>
 				<tr><th>Online service</th><td><label><input type="checkbox" name="consent" value="1" <?php checked( $o['consent'], '1' ); ?> required>
 					Send my product names, options, SKUs, categories, prices and (if ticked) photo thumbnails, plus the fields above, to renderpress.dev to make the file.</label>
 					<p class="description">No customer or order data is sent, and the file is not kept. <a href="https://renderpress.dev/terms" target="_blank" rel="noopener">Terms</a> · <a href="https://renderpress.dev/privacy" target="_blank" rel="noopener">Privacy</a></p></td></tr>
@@ -76,21 +78,21 @@ function packprice_page() {
 				<button class="button" name="format" value="xlsx">Download Excel order form</button>
 			</p>
 		</form>
-		<p class="description">The service takes up to 200 products and 1,500 variations per file. For a bigger catalog, make one file per category. Questions: harold@renderpress.dev</p>
+		<p class="description">The free service takes up to 200 products and 1,500 variations per file (Pro: 1,500 products and 12,000 variations). For a bigger catalog, make one file per category. Questions: harold@renderpress.dev</p>
 	</div>
 	<?php
 }
 
 /** One CSV row per simple product or variation, in the column names the service reads. */
-function packprice_csv( $category, $photos = false ) {
+function packprice_csv( $category, $photos = false, $pro = false ) {
 	$args = array( 'status' => 'publish', 'limit' => 1501, 'orderby' => 'title', 'order' => 'ASC' );
 	if ( '' !== $category ) {
 		$args['category'] = array( $category );
 	}
 	$csv  = packprice_csv_line( array( 'Handle', 'Title', 'Type', 'Option', 'SKU', 'Price', 'Image data' ) );
 	$rows = 0;
-	// The service takes 4 MB per file; products past this much picture data are listed without a photo.
-	$image_budget = 3000000;
+	// The service takes 4 MB per file (Pro: 16 MB); products past this much picture data are listed without a photo.
+	$image_budget = $pro ? 14000000 : 3000000;
 	foreach ( wc_get_products( $args ) as $product ) {
 		if ( $product->get_post_password() || $product->is_type( array( 'grouped', 'external' ) ) ) {
 			continue;
@@ -170,7 +172,7 @@ function packprice_make() {
 	check_admin_referer( 'packprice_make' );
 
 	$o = array();
-	foreach ( array( 'consent', 'discount', 'paper', 'shop', 'contact', 'category', 'photos' ) as $key ) {
+	foreach ( array( 'consent', 'discount', 'paper', 'shop', 'contact', 'category', 'photos', 'licence' ) as $key ) {
 		$o[ $key ] = isset( $_POST[ $key ] ) ? sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) : '';
 	}
 	$o['terms']    = isset( $_POST['terms'] ) ? sanitize_textarea_field( wp_unslash( $_POST['terms'] ) ) : '';
@@ -181,7 +183,7 @@ function packprice_make() {
 	if ( '1' !== $o['consent'] ) {
 		packprice_fail( 'Tick the "Online service" box to allow the product data to be sent.' );
 	}
-	list( $csv, $rows ) = packprice_csv( $o['category'], 'pdf' === $format && '1' === $o['photos'] );
+	list( $csv, $rows ) = packprice_csv( $o['category'], 'pdf' === $format && '1' === $o['photos'], '' !== $o['licence'] );
 	if ( ! $rows ) {
 		packprice_fail( 'No published products with a price were found.' );
 	}
@@ -196,9 +198,13 @@ function packprice_make() {
 		'contact'  => $o['contact'],
 		'terms'    => $o['terms'],
 	);
+	$headers = array( 'Content-Type' => 'text/csv' );
+	if ( '' !== $o['licence'] ) {
+		$headers['X-Packprice-Key'] = $o['licence'];
+	}
 	$response = wp_remote_post(
 		PACKPRICE_SERVICE . '?' . http_build_query( $query, '', '&', PHP_QUERY_RFC3986 ),
-		array( 'timeout' => 90, 'headers' => array( 'Content-Type' => 'text/csv' ), 'body' => $csv )
+		array( 'timeout' => 200, 'headers' => $headers, 'body' => $csv )
 	);
 	if ( is_wp_error( $response ) ) {
 		packprice_fail( 'Could not reach the service: ' . $response->get_error_message() );
